@@ -1,835 +1,281 @@
 "use strict";
 
+document.addEventListener("DOMContentLoaded", async () => {
+    const Storage = window.StartLampiaoStorage;
+    const Utils = window.StartLampiaoUtils;
+    const Auth = window.StartLampiaoAuth;
+    const api = "http://localhost:3000";
 
-document.addEventListener(
-    "DOMContentLoaded",
-    () => {
+    const form = document.getElementById("formPagamento");
+    const mensagem = document.getElementById("mensagem");
+    const areaTroco = document.getElementById("areaTroco");
+    const trocoPara = document.getElementById("trocoPara");
+    const nomeRestaurante = document.getElementById("nomeRestaurante");
+    const totalItens = document.getElementById("totalItens");
+    const totalPedido = document.getElementById("totalPedido");
+    const btnConfirmar = document.getElementById("btnConfirmar");
 
-        /* =====================================================
-           STARTLAMPIÃO
-           ÁREA DO CLIENTE - PAGAMENTO
-           ===================================================== */
+    if (!Storage || !Utils || !Auth || !form || !mensagem || !areaTroco ||
+        !trocoPara || !nomeRestaurante || !totalItens || !totalPedido || !btnConfirmar) {
+        console.error("O pagamento está sem um módulo ou elemento obrigatório.");
+        return;
+    }
 
-        const Storage =
-            window.StartLampiaoStorage;
+    function mostrarErro(texto) {
+        Utils.mostrarMensagem(mensagem, texto, "erro");
+    }
 
-        const Utils =
-            window.StartLampiaoUtils;
+    function voltarAoLogin() {
+        sessionStorage.setItem(
+            "startlampiao_retorno_login",
+            "cliente/pagamento.html"
+        );
+        window.location.href = "../login.html";
+    }
 
-        const Auth =
-            window.StartLampiaoAuth;
+    const sessao = Auth.obterSessao();
 
+    if (sessao?.tipo !== Auth.TIPOS.CLIENTE || !sessao.token) {
+        voltarAoLogin();
+        return;
+    }
 
-        /* =====================================================
-           VERIFICAR MÓDULOS
-           ===================================================== */
+    let endereco;
 
-        if (
-            !Storage ||
-            !Utils ||
-            !Auth
-        ) {
+    try {
+        endereco = JSON.parse(
+            sessionStorage.getItem("startlampiao_endereco_pedido")
+        );
+    } catch (erro) {
+        console.error("Erro ao ler o endereço do pedido:", erro);
+    }
 
-            console.error(
-                "Os módulos centrais do StartLampião não foram carregados."
-            );
+    if (!endereco) {
+        window.location.href = "endereco.html";
+        return;
+    }
 
+    function obterFormaPagamento() {
+        return form.querySelector('input[name="formaPagamento"]:checked')?.value || "";
+    }
+
+    function atualizarTroco() {
+        const emDinheiro = obterFormaPagamento() === "dinheiro";
+        areaTroco.classList.toggle("oculto", !emDinheiro);
+
+        if (!emDinheiro) {
+            trocoPara.value = "";
+        }
+    }
+
+    form.querySelectorAll('input[name="formaPagamento"]').forEach((radio) => {
+        radio.addEventListener("change", atualizarTroco);
+    });
+
+    atualizarTroco();
+    Utils.esconderMensagem(mensagem);
+    btnConfirmar.disabled = true;
+
+    const carrinho = Storage.obterCarrinho();
+
+    if (!Array.isArray(carrinho) || carrinho.length === 0) {
+        mostrarErro("Seu carrinho está vazio.");
+        return;
+    }
+
+    const restauranteId = Number(carrinho[0].restauranteId);
+
+    if (!Number.isInteger(restauranteId) || restauranteId <= 0 ||
+        carrinho.some((item) => Number(item.restauranteId) !== restauranteId)) {
+        mostrarErro("Volte ao carrinho e confira o restaurante dos itens.");
+        return;
+    }
+
+    const quantidade = carrinho.reduce((soma, item) => soma + Number(item.quantidade), 0);
+    const total = carrinho.reduce(
+        (soma, item) => soma + Number(item.preco) * Number(item.quantidade),
+        0
+    );
+
+    totalItens.textContent = String(quantidade);
+    totalPedido.textContent = Utils.formatarMoeda(total);
+
+    let restaurante;
+
+    try {
+        const resposta = await fetch(`${api}/restaurantes`);
+        const dados = await resposta.json();
+
+        if (!resposta.ok || dados?.sucesso !== true || !Array.isArray(dados.restaurantes)) {
+            throw new Error("A API não retornou a lista de restaurantes.");
+        }
+
+        restaurante = dados.restaurantes.find((item) =>
+            Number(item.id) === restauranteId &&
+            Number(item.aprovado) === 1 &&
+            Number(item.ativo) === 1
+        );
+    } catch (erro) {
+        console.error("Erro ao buscar o restaurante:", erro);
+        mostrarErro("Não foi possível consultar o restaurante. Confira se o backend está rodando.");
+        return;
+    }
+
+    if (!restaurante) {
+        mostrarErro("O restaurante do pedido está indisponível.");
+        return;
+    }
+
+    const restauranteNome =
+        restaurante.nome_fantasia || restaurante.razao_social || "Restaurante";
+
+    nomeRestaurante.textContent = restauranteNome;
+    btnConfirmar.disabled = false;
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        if (btnConfirmar.disabled) {
             return;
         }
 
+        Utils.esconderMensagem(mensagem);
 
-        /* =====================================================
-           ELEMENTOS
-           ===================================================== */
+        const forma = obterFormaPagamento();
 
-        const formPagamento =
-            document.getElementById(
-                "formPagamento"
-            );
-
-        const mensagem =
-            document.getElementById(
-                "mensagem"
-            );
-
-        const areaTroco =
-            document.getElementById(
-                "areaTroco"
-            );
-
-        const trocoPara =
-            document.getElementById(
-                "trocoPara"
-            );
-
-        const nomeRestaurante =
-            document.getElementById(
-                "nomeRestaurante"
-            );
-
-        const totalItens =
-            document.getElementById(
-                "totalItens"
-            );
-
-        const totalPedido =
-            document.getElementById(
-                "totalPedido"
-            );
-
-        const btnConfirmar =
-            document.getElementById(
-                "btnConfirmar"
-            );
-
-        const radiosPagamento =
-            document.querySelectorAll(
-                'input[name="formaPagamento"]'
-            );
-
-
-        if (
-            !formPagamento ||
-            !mensagem ||
-            !areaTroco ||
-            !trocoPara ||
-            !nomeRestaurante ||
-            !totalItens ||
-            !totalPedido ||
-            !btnConfirmar ||
-            radiosPagamento.length === 0
-        ) {
-
-            console.error(
-                "A página pagamento.html está sem elementos obrigatórios."
-            );
-
+        if (!["dinheiro", "pix_whatsapp", "pix"].includes(forma)) {
+            mostrarErro("Selecione uma forma de pagamento.");
             return;
         }
 
+        const formaAPI = forma === "dinheiro" ? "dinheiro" : "pix";
+        const textoTroco = trocoPara.value.trim();
+        let valorTroco = null;
 
-        /* =====================================================
-           EXIGIR CLIENTE LOGADO
-           ===================================================== */
+        if (formaAPI === "dinheiro" && textoTroco) {
+            valorTroco = Number(textoTroco.replace(",", "."));
 
-        const sessao =
-            Auth.obterSessao();
+            if (!Number.isFinite(valorTroco) || valorTroco <= 0 || valorTroco < total) {
+                mostrarErro("Informe um valor para troco igual ou maior que o total do pedido.");
+                return;
+            }
+        }
 
+        const enderecoEntrega = [
+            [endereco.logradouro, endereco.numero].filter(Boolean).join(", "),
+            endereco.complemento,
+            endereco.bairro,
+            [endereco.cidade, endereco.estado].filter(Boolean).join(" - "),
+            endereco.cep && `CEP ${endereco.cep}`
+        ].filter(Boolean).join(", ");
 
-        if (
-            !sessao ||
-            sessao.tipo !== Auth.TIPOS.CLIENTE
-        ) {
+        const observacao = [
+            endereco.referencia && `Referência: ${endereco.referencia}`,
+            valorTroco !== null && `Troco para ${Utils.formatarMoeda(valorTroco)}`
+        ].filter(Boolean).join(". ");
 
-            sessionStorage.setItem(
-                "startlampiao_retorno_login",
-                "cliente/pagamento.html"
-            );
-
-
-            window.location.href =
-                "../login.html";
-
-
+        if (enderecoEntrega.length > 255 || observacao.length > 255) {
+            mostrarErro("Volte ao endereço e reduza o complemento ou a referência.");
             return;
         }
 
+        btnConfirmar.disabled = true;
 
-        /* =====================================================
-           ENDEREÇO DO PEDIDO
-           ===================================================== */
+        let resposta;
+        let dados;
 
-        let enderecoPedido =
-            null;
+        try {
+            resposta = await fetch(`${api}/pedidos`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${sessao.token}`
+                },
+                body: JSON.stringify({
+                    restaurante_id: restauranteId,
+                    endereco_entrega: enderecoEntrega,
+                    forma_pagamento: formaAPI,
+                    observacao: observacao || null,
+                    itens: carrinho.map((item) => ({
+                        produto_id: Number(item.produtoId),
+                        quantidade: Number(item.quantidade)
+                    }))
+                })
+            });
 
+            dados = await resposta.json();
+        } catch (erro) {
+            console.error("Erro ao confirmar o pedido:", erro);
+            mostrarErro("Não foi possível verificar se o pedido foi gravado. Confira o banco antes de tentar novamente.");
+            return;
+        }
 
-        const enderecoSalvo =
-            sessionStorage.getItem(
-                "startlampiao_endereco_pedido"
-            );
+        if (resposta.status === 401) {
+            Auth.logout();
+            voltarAoLogin();
+            return;
+        }
 
+        if (!resposta.ok || dados?.sucesso !== true || !dados.pedido?.id) {
+            mostrarErro(dados?.mensagem || "Não foi possível confirmar o pedido.");
+            btnConfirmar.disabled = resposta.status >= 500 || resposta.ok;
+            return;
+        }
 
-        if (enderecoSalvo) {
+        const pedidoAPI = dados.pedido;
+        const pedidoId = String(pedidoAPI.id);
 
-            try {
-
-                enderecoPedido =
-                    JSON.parse(
-                        enderecoSalvo
-                    );
-
-            } catch (erro) {
-
-                console.error(
-                    "Erro ao ler endereço do pedido:",
-                    erro
+        try {
+            const itensConfirmados = pedidoAPI.itens.map((item) => {
+                const original = carrinho.find(
+                    (registro) => Number(registro.produtoId) === Number(item.produto_id)
                 );
 
-            }
+                return {
+                    ...original,
+                    produtoId: item.produto_id,
+                    nome: original?.nome || `Produto ${item.produto_id}`,
+                    preco: Number(item.preco_unitario),
+                    quantidade: Number(item.quantidade),
+                    subtotal: Number(item.subtotal)
+                };
+            });
 
-        }
-
-
-        if (!enderecoPedido) {
-
-            window.location.href =
-                "endereco.html";
-
-
-            return;
-        }
-
-
-        /* =====================================================
-           CARRINHO
-           ===================================================== */
-
-        function obterCarrinho() {
-
-            const carrinho =
-                Storage.obterCarrinho();
-
-
-            if (
-                !Array.isArray(
-                    carrinho
-                )
-            ) {
-
-                return [];
-            }
-
-
-            return carrinho;
-
-        }
-
-
-        function calcularQuantidadeTotal(
-            carrinho
-        ) {
-
-            return carrinho.reduce(
-                (
-                    total,
-                    item
-                ) => {
-
-                    return (
-                        total
-                        +
-                        (
-                            Number(
-                                item.quantidade
-                            )
-                            ||
-                            0
-                        )
-                    );
-
+            const pedido = {
+                id: pedidoId,
+                clienteId: pedidoAPI.cliente_id,
+                clienteNome: sessao.usuario?.nome || "",
+                clienteEmail: sessao.usuario?.email || "",
+                restauranteId,
+                restauranteNome,
+                itens: itensConfirmados,
+                quantidadeItens: quantidade,
+                subtotal: Number(pedidoAPI.total),
+                total: Number(pedidoAPI.total),
+                endereco,
+                pagamento: {
+                    forma: formaAPI === "pix" ? "pix_whatsapp" : "dinheiro",
+                    descricao: formaAPI === "pix" ? "Pix pelo WhatsApp" : "Dinheiro na entrega",
+                    trocoPara: valorTroco
                 },
-                0
-            );
+                status: pedidoAPI.status,
+                criadoEm: Utils.agoraISO()
+            };
 
-        }
+            sessionStorage.setItem("startlampiao_dados_pedido_confirmado", JSON.stringify(pedido));
+            sessionStorage.setItem("startlampiao_pedido_confirmado", pedidoId);
 
-
-        function calcularTotal(
-            carrinho
-        ) {
-
-            return carrinho.reduce(
-                (
-                    total,
-                    item
-                ) => {
-
-                    const preco =
-                        Number(
-                            item.preco
-                        )
-                        ||
-                        0;
-
-
-                    const quantidade =
-                        Number(
-                            item.quantidade
-                        )
-                        ||
-                        0;
-
-
-                    return (
-                        total
-                        +
-                        (
-                            preco
-                            *
-                            quantidade
-                        )
-                    );
-
-                },
-                0
-            );
-
-        }
-
-
-        /* =====================================================
-           RESUMO
-           ===================================================== */
-
-        function carregarResumo() {
-
-            const carrinho =
-                obterCarrinho();
-
-
-            if (
-                carrinho.length === 0
-            ) {
-
-                Utils.mostrarMensagem(
-                    mensagem,
-                    "Seu carrinho está vazio.",
-                    "erro"
-                );
-
-
-                btnConfirmar.disabled =
-                    true;
-
-
-                nomeRestaurante.textContent =
-                    "Nenhum restaurante";
-
-
-                totalItens.textContent =
-                    "0";
-
-
-                totalPedido.textContent =
-                    Utils.formatarMoeda(
-                        0
-                    );
-
-
+            if (!Storage.limparCarrinho()) {
+                mostrarErro(`O pedido nº ${pedidoId} foi gravado, mas o carrinho não pôde ser limpo.`);
                 return;
             }
 
-
-            const restauranteId =
-                carrinho[0]
-                    .restauranteId;
-
-
-            const restaurante =
-                restauranteId
-                    ? Storage.buscarRestaurantePorId(
-                        restauranteId
-                    )
-                    : null;
-
-
-            nomeRestaurante.textContent =
-                restaurante
-                    ? restaurante.nome
-                    : "Restaurante";
-
-
-            totalItens.textContent =
-                calcularQuantidadeTotal(
-                    carrinho
-                );
-
-
-            totalPedido.textContent =
-                Utils.formatarMoeda(
-                    calcularTotal(
-                        carrinho
-                    )
-                );
-
-
-            btnConfirmar.disabled =
-                false;
-
+            sessionStorage.removeItem("startlampiao_endereco_pedido");
+            sessionStorage.removeItem("startlampiao_restaurante_selecionado");
+            window.location.href = "confirmacao.html";
+        } catch (erro) {
+            console.error("Erro ao preparar a tela de confirmação:", erro);
+            mostrarErro(`O pedido nº ${pedidoId} foi gravado. Anote o número para conferência.`);
         }
-
-
-        /* =====================================================
-           FORMA DE PAGAMENTO
-           ===================================================== */
-
-        function obterFormaPagamento() {
-
-            const selecionado =
-                document.querySelector(
-                    'input[name="formaPagamento"]:checked'
-                );
-
-
-            return selecionado
-                ? selecionado.value
-                : "";
-
-        }
-
-
-        radiosPagamento.forEach(
-            radio => {
-
-                radio.addEventListener(
-                    "change",
-                    () => {
-
-                        if (
-                            radio.checked &&
-                            radio.value ===
-                            "dinheiro"
-                        ) {
-
-                            areaTroco.classList.remove(
-                                "oculto"
-                            );
-
-
-                            return;
-                        }
-
-
-                        if (
-                            radio.checked
-                        ) {
-
-                            areaTroco.classList.add(
-                                "oculto"
-                            );
-
-
-                            trocoPara.value =
-                                "";
-
-                        }
-
-                    }
-                );
-
-            }
-        );
-
-
-        /* =====================================================
-           CONFIRMAR PEDIDO
-           ===================================================== */
-
-        formPagamento.addEventListener(
-            "submit",
-            event => {
-
-                event.preventDefault();
-
-
-                Utils.esconderMensagem(
-                    mensagem
-                );
-
-
-                const carrinho =
-                    obterCarrinho();
-
-
-                if (
-                    carrinho.length === 0
-                ) {
-
-                    Utils.mostrarMensagem(
-                        mensagem,
-                        "Seu carrinho está vazio.",
-                        "erro"
-                    );
-
-                    return;
-                }
-
-
-                const formaPagamento =
-                    obterFormaPagamento();
-
-
-                if (!formaPagamento) {
-
-                    Utils.mostrarMensagem(
-                        mensagem,
-                        "Selecione uma forma de pagamento.",
-                        "erro"
-                    );
-
-                    return;
-                }
-
-
-                const total =
-                    calcularTotal(
-                        carrinho
-                    );
-
-
-                let valorTroco =
-                    null;
-
-
-                /* =================================================
-                   DINHEIRO
-                   ================================================= */
-
-                if (
-                    formaPagamento ===
-                    "dinheiro"
-                ) {
-
-                    const valorDigitado =
-                        String(
-                            trocoPara.value || ""
-                        )
-                            .trim();
-
-
-                    if (valorDigitado) {
-
-                        const valor =
-                            Number(
-                                valorDigitado
-                            );
-
-
-                        if (
-                            !Number.isFinite(
-                                valor
-                            )
-                            ||
-                            valor <= 0
-                        ) {
-
-                            Utils.mostrarMensagem(
-                                mensagem,
-                                "Informe um valor válido para o troco.",
-                                "erro"
-                            );
-
-                            return;
-                        }
-
-
-                        if (
-                            valor < total
-                        ) {
-
-                            Utils.mostrarMensagem(
-                                mensagem,
-                                "O valor para troco não pode ser menor que o total do pedido.",
-                                "erro"
-                            );
-
-                            return;
-                        }
-
-
-                        valorTroco =
-                            valor;
-
-                    }
-
-                }
-
-
-                /* =================================================
-                   RESTAURANTE
-                   ================================================= */
-
-                const restauranteId =
-                    carrinho[0]
-                        .restauranteId;
-
-
-                const restaurante =
-                    Storage.buscarRestaurantePorId(
-                        restauranteId
-                    );
-
-
-                if (!restaurante) {
-
-                    Utils.mostrarMensagem(
-                        mensagem,
-                        "Não foi possível identificar o restaurante do pedido.",
-                        "erro"
-                    );
-
-                    return;
-                }
-
-
-                /* =================================================
-                   PEDIDO
-                   ================================================= */
-
-                const pedido = {
-
-                    id:
-                        Storage.gerarId(
-                            "PED"
-                        ),
-
-                    clienteId:
-                        sessao.id,
-
-                    clienteNome:
-                        sessao.nome || "",
-
-                    clienteEmail:
-                        sessao.email || "",
-
-                    restauranteId:
-                        restaurante.id,
-
-                    restauranteNome:
-                        restaurante.nome || "",
-
-                    itens:
-                        carrinho.map(
-                            item => ({
-
-                                produtoId:
-                                    item.produtoId,
-
-                                categoriaId:
-                                    item.categoriaId,
-
-                                nome:
-                                    item.nome,
-
-                                descricao:
-                                    item.descricao || "",
-
-                                preco:
-                                    Number(
-                                        item.preco
-                                    ) || 0,
-
-                                quantidade:
-                                    Number(
-                                        item.quantidade
-                                    ) || 1,
-
-                                subtotal:
-                                    (
-                                        Number(
-                                            item.preco
-                                        ) || 0
-                                    )
-                                    *
-                                    (
-                                        Number(
-                                            item.quantidade
-                                        ) || 1
-                                    )
-
-                            })
-                        ),
-
-                    quantidadeItens:
-                        calcularQuantidadeTotal(
-                            carrinho
-                        ),
-
-                    subtotal:
-                        total,
-
-                    total:
-                        total,
-
-                    endereco:
-                        enderecoPedido,
-
-                    pagamento: {
-
-                        forma:
-                            formaPagamento,
-
-                        descricao:
-                            formaPagamento ===
-                            "pix_whatsapp"
-                                ? "Pix pelo WhatsApp"
-                                : "Dinheiro na entrega",
-
-                        trocoPara:
-                            valorTroco
-
-                    },
-
-                    status:
-                        "aguardando_confirmacao",
-
-                    criadoEm:
-                        Utils.agoraISO()
-
-                };
-
-
-                /* =================================================
-                   SALVAR PEDIDO
-                   ================================================= */
-
-                btnConfirmar.disabled =
-                    true;
-
-
-                const salvo =
-                    Storage.adicionarPedido(
-                        pedido
-                    );
-
-
-                if (!salvo) {
-
-                    btnConfirmar.disabled =
-                        false;
-
-
-                    Utils.mostrarMensagem(
-                        mensagem,
-                        "Não foi possível registrar o pedido.",
-                        "erro"
-                    );
-
-                    return;
-                }
-
-
-                /* =================================================
-                   CONFIRMAR PEDIDO NO STORAGE
-                   ================================================= */
-
-                const pedidos =
-                    Storage.listarPedidos();
-
-
-                const pedidoConfirmado =
-                    Array.isArray(
-                        pedidos
-                    )
-                        ? pedidos.find(
-                            item =>
-                                item.id ===
-                                pedido.id
-                        )
-                        : null;
-
-
-                if (!pedidoConfirmado) {
-
-                    btnConfirmar.disabled =
-                        false;
-
-
-                    Utils.mostrarMensagem(
-                        mensagem,
-                        "O pedido não foi confirmado no armazenamento.",
-                        "erro"
-                    );
-
-                    return;
-                }
-
-
-                /* =================================================
-                   GUARDAR ID PARA CONFIRMAÇÃO
-                   ================================================= */
-
-                sessionStorage.setItem(
-                    "startlampiao_pedido_confirmado",
-                    pedido.id
-                );
-
-
-                /* =================================================
-                   LIMPAR CARRINHO SOMENTE AGORA
-                   ================================================= */
-
-                const carrinhoLimpo =
-                    Storage.limparCarrinho();
-
-
-                if (!carrinhoLimpo) {
-
-                    /*
-                     * O pedido já foi salvo.
-                     * Não vamos criar outro pedido por causa disso.
-                     */
-
-                    console.warn(
-                        "Pedido salvo, mas não foi possível limpar o carrinho."
-                    );
-
-                }
-
-
-                /* =================================================
-                   LIMPAR DADOS TEMPORÁRIOS
-                   ================================================= */
-
-                sessionStorage.removeItem(
-                    "startlampiao_endereco_pedido"
-                );
-
-
-                sessionStorage.removeItem(
-                    "startlampiao_restaurante_selecionado"
-                );
-
-
-                /* =================================================
-                   SUCESSO
-                   ================================================= */
-
-                Utils.mostrarMensagem(
-                    mensagem,
-                    "Pedido confirmado com sucesso.",
-                    "sucesso"
-                );
-
-
-                /* =================================================
-                   IR PARA CONFIRMAÇÃO
-                   ================================================= */
-
-                setTimeout(
-                    () => {
-
-                        window.location.href =
-                            "confirmacao.html";
-
-                    },
-                    700
-                );
-
-            }
-        );
-
-
-        /* =====================================================
-           INICIALIZAÇÃO
-           ===================================================== */
-
-        Utils.esconderMensagem(
-            mensagem
-        );
-
-
-        carregarResumo();
-
-    }
-);
+    });
+});

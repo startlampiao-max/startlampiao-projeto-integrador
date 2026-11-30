@@ -1,27 +1,17 @@
 "use strict";
 
-/* =====================================================
-   STARTLAMPIÃO — API 07
-   GERENCIAMENTO DE PEDIDOS
-===================================================== */
-
 const express = require("express");
 const router = express.Router();
 
 const banco = require("../config/database");
 const autenticarToken = require("../middlewares/auth.middleware");
 
-/* =====================================================
-   CADASTRAR NOVO PEDIDO
-   POST /pedidos
-===================================================== */
-
+// POST /pedidos
 router.post("/", autenticarToken, async (req, res) => {
     let conexao;
 
     try {
         const clienteId = Number(req.usuario.id);
-
         const {
             restaurante_id,
             endereco_entrega,
@@ -32,7 +22,6 @@ router.post("/", autenticarToken, async (req, res) => {
 
         const restauranteId = Number(restaurante_id);
 
-        // Validar informações obrigatórias
         if (
             !Number.isInteger(clienteId) ||
             clienteId <= 0 ||
@@ -53,8 +42,7 @@ router.post("/", autenticarToken, async (req, res) => {
 
         if (
             observacao != null &&
-            (typeof observacao !== "string" ||
-             observacao.length > 255)
+            (typeof observacao !== "string" || observacao.length > 255)
         ) {
             return res.status(400).json({
                 sucesso: false,
@@ -62,7 +50,6 @@ router.post("/", autenticarToken, async (req, res) => {
             });
         }
 
-        // Validar itens e impedir produtos repetidos
         const produtosInformados = new Set();
 
         for (const item of itens) {
@@ -75,8 +62,7 @@ router.post("/", autenticarToken, async (req, res) => {
                 item.quantidade > 1000 ||
                 (
                     item.observacao != null &&
-                    (typeof item.observacao !== "string" ||
-                     item.observacao.length > 255)
+                    (typeof item.observacao !== "string" || item.observacao.length > 255)
                 ) ||
                 produtosInformados.has(item.produto_id)
             ) {
@@ -92,7 +78,6 @@ router.post("/", autenticarToken, async (req, res) => {
         conexao = await banco.getConnection();
         await conexao.beginTransaction();
 
-        // Confirmar se o restaurante pode receber pedidos
         const [restaurantes] = await conexao.query(
             `SELECT id
              FROM restaurantes
@@ -112,7 +97,6 @@ router.post("/", autenticarToken, async (req, res) => {
         let totalCentavos = 0;
         const itensCalculados = [];
 
-        // Consultar os preços diretamente no banco
         for (const item of itens) {
             const [produtos] = await conexao.query(
                 `SELECT id, preco
@@ -132,20 +116,13 @@ router.post("/", autenticarToken, async (req, res) => {
                 });
             }
 
-            const precoCentavos = Math.round(
-                Number(produtos[0].preco) * 100
-            );
+            const precoCentavos = Math.round(Number(produtos[0].preco) * 100);
 
-            if (
-                !Number.isSafeInteger(precoCentavos) ||
-                precoCentavos < 0
-            ) {
+            if (!Number.isSafeInteger(precoCentavos) || precoCentavos < 0) {
                 throw new Error("Preço inválido no banco de dados.");
             }
 
-            const subtotalCentavos =
-                precoCentavos * item.quantidade;
-
+            const subtotalCentavos = precoCentavos * item.quantidade;
             totalCentavos += subtotalCentavos;
 
             if (
@@ -172,7 +149,6 @@ router.post("/", autenticarToken, async (req, res) => {
 
         const total = (totalCentavos / 100).toFixed(2);
 
-        // Registrar pedido
         const [resultado] = await conexao.query(
             `INSERT INTO pedidos
              (cliente_id, restaurante_id, endereco_entrega,
@@ -190,7 +166,6 @@ router.post("/", autenticarToken, async (req, res) => {
 
         const pedidoId = resultado.insertId;
 
-        // Registrar os itens
         for (const item of itensCalculados) {
             await conexao.query(
                 `INSERT INTO itens_pedido
@@ -222,7 +197,6 @@ router.post("/", autenticarToken, async (req, res) => {
                 itens: itensCalculados
             }
         });
-
     } catch (erro) {
         if (conexao) {
             try {
@@ -238,7 +212,6 @@ router.post("/", autenticarToken, async (req, res) => {
             sucesso: false,
             mensagem: "Erro ao cadastrar pedido."
         });
-
     } finally {
         if (conexao) {
             conexao.release();
@@ -246,11 +219,7 @@ router.post("/", autenticarToken, async (req, res) => {
     }
 });
 
-/* =====================================================
-   CONSULTAR PEDIDOS DO CLIENTE
-   GET /pedidos
-===================================================== */
-
+// GET /pedidos
 router.get("/", autenticarToken, async (req, res) => {
     try {
         const clienteId = Number(req.usuario.id);
@@ -270,11 +239,41 @@ router.get("/", autenticarToken, async (req, res) => {
             [clienteId]
         );
 
+        if (pedidos.length === 0) {
+            return res.json({ sucesso: true, pedidos: [] });
+        }
+
+        const [itens] = await banco.query(
+            `SELECT i.pedido_id, i.produto_id, i.quantidade,
+                    i.preco_unitario, i.subtotal, i.observacao,
+                    produto.nome
+             FROM itens_pedido i
+             INNER JOIN pedidos p ON p.id = i.pedido_id
+             LEFT JOIN produtos produto ON produto.id = i.produto_id
+             WHERE p.cliente_id = ?
+             ORDER BY i.pedido_id, i.produto_id`,
+            [clienteId]
+        );
+
+        const itensPorPedido = new Map();
+
+        for (const item of itens) {
+            const pedidoId = String(item.pedido_id);
+
+            if (!itensPorPedido.has(pedidoId)) {
+                itensPorPedido.set(pedidoId, []);
+            }
+
+            itensPorPedido.get(pedidoId).push(item);
+        }
+
         return res.json({
             sucesso: true,
-            pedidos
+            pedidos: pedidos.map((pedido) => ({
+                ...pedido,
+                itens: itensPorPedido.get(String(pedido.id)) || []
+            }))
         });
-
     } catch (erro) {
         console.error("Erro ao consultar pedidos:", erro);
 
@@ -285,12 +284,7 @@ router.get("/", autenticarToken, async (req, res) => {
     }
 });
 
-module.exports = router;
-/* =========================================================
-   API 08 - ACOMPANHAMENTO E ATUALIZACAO DE PEDIDOS
-========================================================= */
-
-// CONSULTAR STATUS DE UM PEDIDO
+// GET /pedidos/:id/status
 router.get("/:id/status", autenticarToken, async (req, res) => {
     try {
         const pedidoId = Number(req.params.id);
@@ -346,7 +340,6 @@ router.get("/:id/status", autenticarToken, async (req, res) => {
                 criado_em: pedido.criado_em
             }
         });
-
     } catch (erro) {
         console.error("Erro ao consultar status:", erro);
 
@@ -357,8 +350,7 @@ router.get("/:id/status", autenticarToken, async (req, res) => {
     }
 });
 
-
-// ATUALIZAR STATUS DE UM PEDIDO
+// PATCH /pedidos/:id/status
 router.patch("/:id/status", autenticarToken, async (req, res) => {
     try {
         const pedidoId = Number(req.params.id);
@@ -459,7 +451,6 @@ router.patch("/:id/status", autenticarToken, async (req, res) => {
                 status_atual: status
             }
         });
-
     } catch (erro) {
         console.error("Erro ao atualizar status:", erro);
 
@@ -469,3 +460,5 @@ router.patch("/:id/status", autenticarToken, async (req, res) => {
         });
     }
 });
+
+module.exports = router;

@@ -1,665 +1,162 @@
 "use strict";
 
+document.addEventListener("DOMContentLoaded", () => {
+    const Utils = window.StartLampiaoUtils;
+    const Auth = window.StartLampiaoAuth;
 
-document.addEventListener(
-    "DOMContentLoaded",
-    () => {
+    if (!Utils || !Auth) {
+        console.error("Os módulos centrais do StartLampião não foram carregados.");
+        return;
+    }
 
-        /* =====================================================
-           STARTLAMPIÃO
-           ÁREA DO CLIENTE - RESTAURANTES
-           ===================================================== */
+    const campoBusca = document.getElementById("buscaRestaurante");
+    const listaRestaurantes = document.getElementById("listaRestaurantes");
+    const totalRestaurantes = document.getElementById("totalRestaurantes");
+    const mensagem = document.getElementById("mensagem");
+    const acoesCabecalho = document.querySelector(".acoes-cabecalho");
 
-        const Storage =
-            window.StartLampiaoStorage;
+    if (!campoBusca || !listaRestaurantes || !totalRestaurantes ||
+        !mensagem || !acoesCabecalho) {
+        console.error("A página restaurantes.html está sem elementos obrigatórios.");
+        return;
+    }
 
-        const Utils =
-            window.StartLampiaoUtils;
+    let restaurantes = [];
 
-        const Auth =
-            window.StartLampiaoAuth;
+    function atualizarCabecalho() {
+        const sessao = Auth.obterSessao();
+        const clienteLogado = sessao?.tipo === Auth.TIPOS.CLIENTE;
 
+        acoesCabecalho.innerHTML = `
+            <a href="meus_pedidos.html" class="btn btn-secundario">Meus Pedidos</a>
+            ${clienteLogado
+                ? '<button type="button" class="btn btn-secundario" id="btnSairCliente">Sair</button>'
+                : '<a href="../login.html" class="btn btn-secundario">Entrar</a>'}
+        `;
 
-        /* =====================================================
-           VERIFICAR MÓDULOS
-           ===================================================== */
+        document.getElementById("btnSairCliente")?.addEventListener("click", () => {
+            Auth.logout();
+            window.location.href = "../login.html";
+        });
+    }
 
-        if (
-            !Storage ||
-            !Utils ||
-            !Auth
-        ) {
+    function exibirEstado(texto) {
+        const estado = document.createElement("div");
+        estado.className = "estado-vazio";
 
-            console.error(
-                "Módulos centrais do StartLampião não foram carregados."
-            );
+        const paragrafo = document.createElement("p");
+        paragrafo.textContent = texto;
+        estado.appendChild(paragrafo);
 
-            return;
+        listaRestaurantes.replaceChildren(estado);
+    }
+
+    function criarCardRestaurante(restaurante) {
+        const card = document.createElement("article");
+        card.className = "restaurante-card";
+
+        const nome = document.createElement("h3");
+        nome.textContent = restaurante.nome_fantasia || restaurante.razao_social || "Restaurante";
+
+        const descricao = document.createElement("p");
+        descricao.textContent = restaurante.descricao || "Conheça o cardápio deste restaurante.";
+
+        const detalhes = document.createElement("div");
+        detalhes.className = "restaurante-detalhes";
+
+        const local = [restaurante.cidade, restaurante.estado].filter(Boolean).join(" - ");
+
+        for (const texto of [restaurante.categoria, local].filter(Boolean)) {
+            const tag = document.createElement("span");
+            tag.className = "tag-restaurante";
+            tag.textContent = texto;
+            detalhes.appendChild(tag);
         }
 
+        const acoes = document.createElement("div");
+        acoes.className = "restaurante-acoes";
 
-        /* =====================================================
-           ELEMENTOS DA PÁGINA
-           ===================================================== */
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.className = "btn btn-primario btn-ver-cardapio";
+        botao.textContent = "Ver cardápio";
 
-        const campoBusca =
-            document.getElementById(
-                "buscaRestaurante"
-            );
+        botao.addEventListener("click", () => {
+            Utils.esconderMensagem(mensagem);
 
-        const listaRestaurantes =
-            document.getElementById(
-                "listaRestaurantes"
-            );
-
-        const totalRestaurantes =
-            document.getElementById(
-                "totalRestaurantes"
-            );
-
-        const mensagem =
-            document.getElementById(
-                "mensagem"
-            );
-
-        const acoesCabecalho =
-            document.querySelector(
-                ".acoes-cabecalho"
-            );
-
-
-        /* =====================================================
-           CONFERIR HTML
-           ===================================================== */
-
-        if (
-            !campoBusca ||
-            !listaRestaurantes ||
-            !totalRestaurantes ||
-            !mensagem ||
-            !acoesCabecalho
-        ) {
-
-            console.error(
-                "A página restaurantes.html está sem um ou mais elementos obrigatórios."
-            );
-
-            return;
-        }
-
-
-        /* =====================================================
-           CABEÇALHO DO CLIENTE
-           ===================================================== */
-
-        function atualizarCabecalho() {
-
-            const sessao =
-                Auth.obterSessao();
-
-
-            const clienteLogado =
-                sessao
-                &&
-                sessao.tipo ===
-                    Auth.TIPOS.CLIENTE;
-
-
-            /*
-             * CLIENTE LOGADO
-             *
-             * Mostra:
-             * - Meus Pedidos
-             * - Sair
-             */
-
-            if (
-                clienteLogado
-            ) {
-
-                acoesCabecalho.innerHTML = `
-                    <a
-                        href="meus_pedidos.html"
-                        class="btn btn-secundario"
-                    >
-                        Meus Pedidos
-                    </a>
-
-                    <button
-                        type="button"
-                        class="btn btn-secundario"
-                        id="btnSairCliente"
-                    >
-                        Sair
-                    </button>
-                `;
-
-
-                const btnSairCliente =
-                    document.getElementById(
-                        "btnSairCliente"
-                    );
-
-
-                if (
-                    btnSairCliente
-                ) {
-
-                    btnSairCliente.addEventListener(
-                        "click",
-                        () => {
-
-                            Auth.logout();
-
-                            window.location.href =
-                                "../login.html";
-                        }
-                    );
-                }
-
-
+            try {
+                sessionStorage.setItem(
+                    "startlampiao_restaurante_selecionado",
+                    String(restaurante.id)
+                );
+            } catch {
+                Utils.mostrarMensagem(mensagem, "Não foi possível selecionar o restaurante.", "erro");
                 return;
             }
 
+            window.location.href = "cardapio.html";
+        });
 
-            /*
-             * CLIENTE NÃO LOGADO
-             *
-             * Mostra:
-             * - Meus Pedidos
-             * - Entrar
-             *
-             * Ao tentar abrir Meus Pedidos sem login,
-             * a própria tela meus_pedidos.html enviará
-             * o usuário para o login.
-             */
+        acoes.appendChild(botao);
+        card.append(nome, descricao, detalhes, acoes);
+        return card;
+    }
 
-            acoesCabecalho.innerHTML = `
-                <a
-                    href="meus_pedidos.html"
-                    class="btn btn-secundario"
-                >
-                    Meus Pedidos
-                </a>
+    function renderizarRestaurantes() {
+        const termo = Utils.limparTexto(campoBusca.value).toLowerCase();
 
-                <a
-                    href="../login.html"
-                    class="btn btn-secundario"
-                >
-                    Entrar
-                </a>
-            `;
-        }
-
-
-        /* =====================================================
-           OBTER RESTAURANTES APROVADOS
-           ===================================================== */
-
-        function obterRestaurantesAprovados() {
-
-            const restaurantes =
-                Storage.listarRestaurantes();
-
-
-            if (
-                !Array.isArray(
-                    restaurantes
-                )
-            ) {
-
-                return [];
-            }
-
-
-            return restaurantes.filter(
-                restaurante => {
-
-                    const status =
-                        String(
-                            restaurante.status || ""
-                        )
-                            .trim()
-                            .toLowerCase();
-
-
-                    return (
-                        status === "aprovado"
-                        ||
-                        status === "aprovada"
-                    );
-
-                }
-            );
-
-        }
-
-
-        /* =====================================================
-           CRIAR CARD DO RESTAURANTE
-           ===================================================== */
-
-        function criarCardRestaurante(
-            restaurante
-        ) {
-
-            const card =
-                document.createElement(
-                    "article"
-                );
-
-            card.className =
-                "restaurante-card";
-
-
-            /* =================================================
-               NOME
-               ================================================= */
-
-            const nome =
-                document.createElement(
-                    "h3"
-                );
-
-            nome.textContent =
-                restaurante.nome
-                ||
-                "Restaurante";
-
-
-            /* =================================================
-               DESCRIÇÃO
-               ================================================= */
-
-            const descricao =
-                document.createElement(
-                    "p"
-                );
-
-            descricao.textContent =
-                restaurante.descricao
-                ||
-                "Conheça o cardápio deste restaurante.";
-
-
-            /* =================================================
-               DETALHES
-               ================================================= */
-
-            const detalhes =
-                document.createElement(
-                    "div"
-                );
-
-            detalhes.className =
-                "restaurante-detalhes";
-
-
-            if (
-                restaurante.categoria
-            ) {
-
-                const categoria =
-                    document.createElement(
-                        "span"
-                    );
-
-                categoria.className =
-                    "tag-restaurante";
-
-                categoria.textContent =
-                    restaurante.categoria;
-
-                detalhes.appendChild(
-                    categoria
-                );
-            }
-
-
-            if (
+        const filtrados = restaurantes.filter((restaurante) =>
+            [
+                restaurante.nome_fantasia,
+                restaurante.razao_social,
+                restaurante.categoria,
                 restaurante.cidade
-            ) {
-
-                const cidade =
-                    document.createElement(
-                        "span"
-                    );
-
-                cidade.className =
-                    "tag-restaurante";
-
-                cidade.textContent =
-                    restaurante.estado
-                        ? `${restaurante.cidade} - ${restaurante.estado}`
-                        : restaurante.cidade;
-
-                detalhes.appendChild(
-                    cidade
-                );
-            }
-
-
-            /* =================================================
-               AÇÕES
-               ================================================= */
-
-            const acoes =
-                document.createElement(
-                    "div"
-                );
-
-            acoes.className =
-                "restaurante-acoes";
-
-
-            const botao =
-                document.createElement(
-                    "button"
-                );
-
-            botao.type =
-                "button";
-
-            botao.className =
-                "btn btn-primario btn-ver-cardapio";
-
-            botao.textContent =
-                "Ver cardápio";
-
-
-            /* =================================================
-               ABRIR CARDÁPIO DO RESTAURANTE
-               ================================================= */
-
-            botao.addEventListener(
-                "click",
-                () => {
-
-                    /*
-                     * Guarda temporariamente
-                     * o restaurante escolhido.
-                     */
-
-                    sessionStorage.setItem(
-                        "startlampiao_restaurante_selecionado",
-                        restaurante.id
-                    );
-
-
-                    /*
-                     * Confere se o ID foi realmente armazenado.
-                     */
-
-                    const restauranteSelecionado =
-                        sessionStorage.getItem(
-                            "startlampiao_restaurante_selecionado"
-                        );
-
-
-                    if (
-                        restauranteSelecionado
-                        !==
-                        restaurante.id
-                    ) {
-
-                        Utils.mostrarMensagem(
-                            mensagem,
-                            "Não foi possível selecionar o restaurante.",
-                            "erro"
-                        );
-
-                        return;
-                    }
-
-
-                    /*
-                     * Abre o cardápio.
-                     */
-
-                    window.location.href =
-                        "cardapio.html";
-
-                }
-            );
-
-
-            acoes.appendChild(
-                botao
-            );
-
-
-            /* =================================================
-               MONTAR CARD
-               ================================================= */
-
-            card.appendChild(
-                nome
-            );
-
-            card.appendChild(
-                descricao
-            );
-
-            card.appendChild(
-                detalhes
-            );
-
-            card.appendChild(
-                acoes
-            );
-
-
-            return card;
-
-        }
-
-
-        /* =====================================================
-           RENDERIZAR RESTAURANTES
-           ===================================================== */
-
-        function renderizarRestaurantes(
-            termoBusca = ""
-        ) {
-
-            Utils.esconderMensagem(
-                mensagem
-            );
-
-
-            const restaurantes =
-                obterRestaurantesAprovados();
-
-
-            const termo =
-                Utils
-                    .limparTexto(
-                        termoBusca
-                    )
-                    .toLowerCase();
-
-
-            const filtrados =
-                restaurantes.filter(
-                    restaurante => {
-
-                        if (
-                            !termo
-                        ) {
-
-                            return true;
-                        }
-
-
-                        const nome =
-                            String(
-                                restaurante.nome || ""
-                            )
-                                .toLowerCase();
-
-
-                        const categoria =
-                            String(
-                                restaurante.categoria || ""
-                            )
-                                .toLowerCase();
-
-
-                        const cidade =
-                            String(
-                                restaurante.cidade || ""
-                            )
-                                .toLowerCase();
-
-
-                        return (
-                            nome.includes(
-                                termo
-                            )
-                            ||
-                            categoria.includes(
-                                termo
-                            )
-                            ||
-                            cidade.includes(
-                                termo
-                            )
-                        );
-
-                    }
-                );
-
-
-            totalRestaurantes.textContent =
-                filtrados.length;
-
-
-            listaRestaurantes.innerHTML =
-                "";
-
-
-            /* =================================================
-               NENHUM RESTAURANTE APROVADO
-               ================================================= */
-
-            if (
-                restaurantes.length === 0
-            ) {
-
-                const vazio =
-                    document.createElement(
-                        "div"
-                    );
-
-                vazio.className =
-                    "estado-vazio";
-
-
-                const texto =
-                    document.createElement(
-                        "p"
-                    );
-
-                texto.textContent =
-                    "Nenhum restaurante aprovado está disponível no momento.";
-
-
-                vazio.appendChild(
-                    texto
-                );
-
-
-                listaRestaurantes.appendChild(
-                    vazio
-                );
-
-
-                return;
-            }
-
-
-            /* =================================================
-               BUSCA SEM RESULTADO
-               ================================================= */
-
-            if (
-                filtrados.length === 0
-            ) {
-
-                const vazio =
-                    document.createElement(
-                        "div"
-                    );
-
-                vazio.className =
-                    "estado-vazio";
-
-
-                const texto =
-                    document.createElement(
-                        "p"
-                    );
-
-                texto.textContent =
-                    "Nenhum restaurante encontrado para essa busca.";
-
-
-                vazio.appendChild(
-                    texto
-                );
-
-
-                listaRestaurantes.appendChild(
-                    vazio
-                );
-
-
-                return;
-            }
-
-
-            /* =================================================
-               LISTAR RESTAURANTES
-               ================================================= */
-
-            filtrados.forEach(
-                restaurante => {
-
-                    listaRestaurantes.appendChild(
-                        criarCardRestaurante(
-                            restaurante
-                        )
-                    );
-
-                }
-            );
-
-        }
-
-
-        /* =====================================================
-           BUSCA
-           ===================================================== */
-
-        campoBusca.addEventListener(
-            "input",
-            () => {
-
-                renderizarRestaurantes(
-                    campoBusca.value
-                );
-
-            }
+            ].some((valor) => String(valor ?? "").toLowerCase().includes(termo))
         );
 
+        totalRestaurantes.textContent = String(filtrados.length);
 
-        /* =====================================================
-           INICIALIZAÇÃO
-           ===================================================== */
+        if (restaurantes.length === 0) {
+            exibirEstado("Nenhum restaurante aprovado e ativo está disponível no momento.");
+            return;
+        }
 
-        atualizarCabecalho();
+        if (filtrados.length === 0) {
+            exibirEstado("Nenhum restaurante encontrado para essa busca.");
+            return;
+        }
 
-        renderizarRestaurantes();
-
+        listaRestaurantes.replaceChildren(...filtrados.map(criarCardRestaurante));
     }
-);
+
+    async function carregarRestaurantes() {
+        campoBusca.disabled = true;
+        totalRestaurantes.textContent = "0";
+        exibirEstado("Carregando restaurantes...");
+
+        try {
+            const resposta = await fetch("http://localhost:3000/restaurantes");
+            const dados = await resposta.json();
+
+            if (!resposta.ok || dados?.sucesso !== true || !Array.isArray(dados.restaurantes)) {
+                throw new Error("A API não retornou uma lista de restaurantes.");
+            }
+
+            restaurantes = dados.restaurantes.filter(
+                (restaurante) => Number(restaurante.aprovado) === 1 &&
+                    Number(restaurante.ativo) === 1
+            );
+
+            campoBusca.disabled = false;
+            renderizarRestaurantes();
+        } catch (erro) {
+            console.error("Erro ao carregar restaurantes:", erro);
+            exibirEstado("Não foi possível carregar os restaurantes. Confira se o backend está rodando e atualize a página.");
+        }
+    }
+
+    Utils.esconderMensagem(mensagem);
+    campoBusca.addEventListener("input", renderizarRestaurantes);
+    atualizarCabecalho();
+    carregarRestaurantes();
+});

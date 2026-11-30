@@ -475,10 +475,9 @@ const Auth = {
             return null;
         }
 
-        return storage.buscarContaPorId(
-            sessao.contaId
-        );
+      return sessao.usuario || storage.buscarContaPorId(sessao.contaId);
     },
+
 
 
     /* =====================================================
