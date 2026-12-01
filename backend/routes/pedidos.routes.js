@@ -284,6 +284,80 @@ router.get("/", autenticarToken, async (req, res) => {
     }
 });
 
+// GET /pedidos/recebidos
+router.get("/recebidos", autenticarToken, async (req, res) => {
+    try {
+        if (req.usuario.tipo !== "restaurante") {
+            return res.status(403).json({
+                sucesso: false,
+                mensagem: "Esta consulta é exclusiva para contas de restaurante."
+            });
+        }
+
+        const usuarioId = Number(req.usuario.id);
+
+        if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
+            return res.status(401).json({
+                sucesso: false,
+                mensagem: "Usuário não identificado."
+            });
+        }
+
+        const [pedidos] = await banco.query(
+            `SELECT p.*
+             FROM pedidos p
+             INNER JOIN restaurantes r ON r.id = p.restaurante_id
+             WHERE r.usuario_id = ?
+             ORDER BY p.criado_em DESC, p.id DESC`,
+            [usuarioId]
+        );
+
+        if (pedidos.length === 0) {
+            return res.json({ sucesso: true, pedidos: [] });
+        }
+
+        const [itens] = await banco.query(
+            `SELECT i.pedido_id, i.produto_id, i.quantidade,
+                    i.preco_unitario, i.subtotal, i.observacao,
+                    produto.nome
+             FROM itens_pedido i
+             INNER JOIN pedidos p ON p.id = i.pedido_id
+             INNER JOIN restaurantes r ON r.id = p.restaurante_id
+             LEFT JOIN produtos produto ON produto.id = i.produto_id
+             WHERE r.usuario_id = ?
+             ORDER BY i.pedido_id, i.produto_id`,
+            [usuarioId]
+        );
+
+        const itensPorPedido = new Map();
+
+        for (const item of itens) {
+            const pedidoId = String(item.pedido_id);
+
+            if (!itensPorPedido.has(pedidoId)) {
+                itensPorPedido.set(pedidoId, []);
+            }
+
+            itensPorPedido.get(pedidoId).push(item);
+        }
+
+        return res.json({
+            sucesso: true,
+            pedidos: pedidos.map((pedido) => ({
+                ...pedido,
+                itens: itensPorPedido.get(String(pedido.id)) || []
+            }))
+        });
+    } catch (erro) {
+        console.error("Erro ao consultar pedidos recebidos:", erro);
+
+        return res.status(500).json({
+            sucesso: false,
+            mensagem: "Erro ao consultar pedidos recebidos."
+        });
+    }
+});
+
 // GET /pedidos/:id/status
 router.get("/:id/status", autenticarToken, async (req, res) => {
     try {
